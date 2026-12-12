@@ -18,10 +18,10 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "src"))
 
-from predicate_finder.data import RAW, load_clearances, load_product_codes  # noqa: E402
+from predicate_finder.data import PANEL_NAMES, RAW, load_clearances, load_product_codes  # noqa: E402
 
-DEFAULT_PARAMS = {"k1": 1.2, "b": 0.75, "knn_k": 100, "alpha": 8.0, "class_weight": 0.0,
-                  "class_k": 50, "prior_eps": 1e-6}
+DEFAULT_PARAMS = {"k1": 1.2, "b": 0.75, "knn_k": 50, "alpha": 8.0, "class_strong": 0.0,
+                  "class_weak": 0.0, "class_threshold": 0.5, "class_k": 50, "prior_eps": 1e-6}
 
 
 def shipped_params() -> dict:
@@ -31,8 +31,11 @@ def shipped_params() -> dict:
     if path.exists():
         ev = json.loads(path.read_text())
         knn = ev["params"]["knn"]["bm25"]
+        cls = ev["params"]["cls"] if ev["shipped_method"] == "hybrid_bm25" else {}
         params.update(knn_k=int(knn["k"]), alpha=float(knn["alpha"]),
-                      class_weight=float(ev["params"]["fusion"]["hybrid_bm25"]["class"]))
+                      class_strong=float(cls.get("strong", 0.0)),
+                      class_weak=float(cls.get("weak", 0.0)),
+                      class_threshold=float(cls.get("threshold", 0.5)))
     return params
 
 
@@ -55,7 +58,7 @@ def build(cutoff: str | None) -> dict:
             **({} if pc is None else {
                 "name": pc.device_name, "def": pc.definition, "cls": pc.device_class,
                 "reg": pc.regulation_number, "panel": pc.review_panel,
-                "spec": pc.medical_specialty, "sub": pc.submission_type_id,
+                "spec": PANEL_NAMES.get(pc.review_panel, ""), "sub": pc.submission_type_id,
                 "imp": int(pc.implant), "ls": int(pc.life_sustaining), "tp": int(pc.third_party),
             }),
         })

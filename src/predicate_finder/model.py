@@ -66,12 +66,16 @@ def row_max_normalize(m: np.ndarray) -> np.ndarray:
 
 
 class ClassMatcher:
-    """BM25 over classification records (name twice + definition)."""
+    """BM25 over classification records: name twice + definition, or the name alone.
+
+    The shipped method uses names only, so description-style queries built from the
+    definitions can be evaluated without the definitions being in the index."""
 
     def __init__(self, codes: Sequence[str], pcs: dict[str, ProductCode], n_codes: int,
-                 code_ids: dict[str, int]) -> None:
+                 code_ids: dict[str, int], names_only: bool = False) -> None:
         self.cols = np.array([code_ids[c] for c in codes])
-        self.index = BM25([code_text(pcs[c]) for c in codes])
+        self.index = BM25([pcs[c].device_name if names_only else code_text(pcs[c])
+                           for c in codes])
         self.n_codes = n_codes
 
     def scores(self, queries: Sequence[str], k: int = 50) -> np.ndarray:
@@ -100,6 +104,28 @@ def keyword_scores(queries: Sequence[str], codes: Sequence[str], pcs: dict[str, 
         for j, inter in hits.items():
             out[i, code_ids[codes[j]]] = inter / len(qt | names[j])
     return out
+
+
+def neighbour_overlap(queries: Sequence[str], keys: Sequence[str], top1: np.ndarray) -> np.ndarray:
+    """Word overlap between each query and its closest indexed name (BM25 top-1): the
+    larger of the shares of query words and of name words the two have in common."""
+    from .text import tokenize
+
+    out = np.zeros(len(queries), np.float32)
+    for i, (q, j) in enumerate(zip(queries, top1)):
+        qs = set(tokenize(q))
+        if not qs or j < 0:
+            continue
+        ns = set(tokenize(keys[j]))
+        shared = len(qs & ns)
+        out[i] = max(shared / len(qs), shared / len(ns) if ns else 0.0)
+    return out
+
+
+def class_weights(overlap: np.ndarray, strong: float, weak: float, threshold: float) -> np.ndarray:
+    """Per-query weight of the classification match: `strong` when the closest cleared
+    device name overlaps the query by at least `threshold`, else `weak`."""
+    return np.where(overlap >= threshold, strong, weak).astype(np.float32)[:, None]
 
 
 def rank(scores: np.ndarray, k: int = 10, prior: np.ndarray | None = None) -> np.ndarray:

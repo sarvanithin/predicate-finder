@@ -19,13 +19,15 @@ import numpy as np
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "src"))
 
-from predicate_finder.data import CACHE, load_clearances, load_product_codes, split_by_date  # noqa: E402
+from predicate_finder.data import CACHE, PANEL_NAMES, load_clearances, load_product_codes, split_by_date  # noqa: E402
 from predicate_finder.experiment import Params, Split, run_methods, tune  # noqa: E402
 from predicate_finder.metrics import per_query, summarize  # noqa: E402
+from predicate_finder.model import neighbour_overlap  # noqa: E402
 from predicate_finder.text import normalize, tokenize  # noqa: E402
 
 DEV_CUTOFF, TEST_CUTOFF = "2023-01-01", "2024-01-01"
-DEPLOYABLE = {"majority", "keyword_class", "bm25_class", "bm25_knn", "hybrid_bm25"}
+DEPLOYABLE = {"majority", "keyword_class", "bm25_class", "bm25_class_names", "bm25_knn",
+              "hybrid_bm25"}
 
 
 def masked_query(query: str, gold_name: str) -> str:
@@ -57,23 +59,6 @@ def score_methods(ranked: dict[str, np.ndarray], gold: np.ndarray, codes: list[s
     return out
 
 
-_NB_CACHE: dict = {}
-
-
-def neighbour_coverage(query: str, split: Split, i: int) -> float:
-    """Word overlap with the closest indexed device name (BM25 top-1): the larger of the
-    shares of query words and of name words that the two have in common."""
-    if "nb" not in _NB_CACHE:
-        _NB_CACHE["nb"] = split.retrievers["bm25"].search(_NB_CACHE["queries"], 1)[0][:, 0]
-    q = set(tokenize(query))
-    top = _NB_CACHE["nb"][i]
-    if not q or top < 0:
-        return 0.0
-    name = set(tokenize(split.groups.keys[top]))
-    shared = len(q & name)
-    return max(shared / len(q), shared / len(name) if name else 0.0)
-
-
 def weak_match_table(ranked: np.ndarray, gold: np.ndarray, cov: np.ndarray) -> list[dict]:
     """Accuracy of the shipped method split by the API's weak-match rule (overlap < 0.5)."""
     pq = per_query(ranked, gold)
@@ -84,6 +69,11 @@ def weak_match_table(ranked: np.ndarray, gold: np.ndarray, cov: np.ndarray) -> l
     return out
 
 
+def shown_recall(ranked: dict[str, np.ndarray], gold: np.ndarray, shipped: str) -> dict:
+    shown = np.concatenate([ranked[shipped][:, :5], ranked["bm25_class_names"][:, :3]], axis=1)
+    return summarize({"recall": (shown == gold[:, None]).any(axis=1).astype(float)})
+
+
 def per_panel(ranked: np.ndarray, gold: np.ndarray, codes: list[str], pcs) -> list[dict]:
     pq = per_query(ranked, gold)
     panels = np.array([pcs[codes[g]].review_panel if codes[g] in pcs else "?" for g in gold])
@@ -91,8 +81,7 @@ def per_panel(ranked: np.ndarray, gold: np.ndarray, codes: list[str], pcs) -> li
     for p, n in Counter(panels).most_common():
         m = panels == p
         rows.append({"panel": p, "n": int(n),
-                     "specialty": next((pc.medical_specialty for pc in pcs.values()
-                                        if pc.review_panel == p and pc.medical_specialty), ""),
+                     "specialty": PANEL_NAMES.get(p, p),
                      "top1": round(float(pq["top1"][m].mean()), 4),
                      "top5": round(float(pq["top5"][m].mean()), 4)})
     return rows
@@ -120,8 +109,8 @@ def main() -> None:
     dev_q = [dev_q[i] for i in sorted(rng.choice(len(dev_q), min(args.dev_sample, len(dev_q)),
                                                  replace=False))]
     dev = Split(dev_train, pcs, codes, CACHE, retrievers)
-    params = tune(dev, [r.device_name for r in dev_q],
-                  np.array([code_ids[r.product_code] for r in dev_q]))
+    params = tune(dev, [([r.device_name for r in dev_q],
+                         np.array([code_ids[r.product_code] for r in dev_q]))])
     print("tuned", asdict(params), f"{time.time() - t0:.0f}s", file=sys.stderr)
     del dev
 
@@ -132,7 +121,6 @@ def main() -> None:
     split = Split(train, pcs, codes, CACHE, retrievers)
     queries = [r.device_name for r in test]
     gold = np.array([code_ids[r.product_code] for r in test])
-    _NB_CACHE["queries"] = queries
     t1 = time.time()
     ranked = run_methods(split, queries, params)
     method_secs = time.time() - t1
@@ -144,6 +132,8 @@ def main() -> None:
     eq_class = np.array([normalize(q) in class_names for q in queries])
     novel = ~seen_name & ~eq_class
     unseen_code = np.array([r.product_code not in train_codes for r in test])
+    prior_pairs = {(normalize(r.applicant), r.product_code) for r in train}
+    repeat_applicant = np.array([(normalize(r.applicant), r.product_code) in prior_pairs for r in test])
 
     # ---- harder variant: strip words shared with the gold classification name
     masked = [masked_query(r.device_name, pcs[r.product_code].device_name
@@ -152,22 +142,23 @@ def main() -> None:
     m_idx = np.flatnonzero(keep)
     ranked_masked = run_methods(split, [masked[i] for i in m_idx], params)
 
-    # ---- description-style queries: classification definitions (kNN methods only;
-    # class-matching methods index the definitions themselves, so they are excluded)
-    def_codes = [c for c in split.class_codes if pcs[c].definition and c in train_codes]
-    ranked_def = run_methods(split, [pcs[c].definition for c in def_codes], params)
-    ranked_def = {m: r for m, r in ranked_def.items() if m in ("majority", "bm25_knn", "char_knn",
-                                                                  "dense_knn")}
+    # ---- description-style stress test: classification definitions as queries. Not used
+    # for tuning. bm25_class indexes the definitions themselves, so it is skipped; the
+    # shipped classification matcher indexes names only.
+    def_codes = sorted(c for c, pc in pcs.items() if pc.definition and c in train_codes)
+    ranked_def = run_methods(split, [pcs[c].definition for c in def_codes], params,
+                             skip=("bm25_class",))
     gold_def = np.array([code_ids[c] for c in def_codes])
 
-    shipped = "hybrid_bm25"
-    cov = np.array([neighbour_coverage(q, split, i) for i, q in enumerate(queries)])
+    shipped = "bm25_knn"
+    top1 = split.retrievers["bm25"].search(queries, 1)[0][:, 0]
+    cov = neighbour_overlap(queries, split.groups.keys, top1)
     result = {
         "generated_at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
         "protocol": {
             "index": f"510(k) records decided before {TEST_CUTOFF}",
             "queries": f"510(k) records decided on or after {TEST_CUTOFF} (device_name only)",
-            "tuning": f"index before {DEV_CUTOFF}, {len(dev_q)} queries decided in 2023",
+            "tuning": f"index before {DEV_CUTOFF}, {len(dev_q)} device names decided in 2023",
             "n_index_records": len(train), "n_index_names": len(split.groups.keys),
             "n_test": len(test), "n_product_codes": len(codes), "seed": args.seed,
         },
@@ -177,6 +168,7 @@ def main() -> None:
             "novel_name_share": round(float(novel.mean()), 4),
             "gold_code_absent_from_index_share": round(float(unseen_code.mean()), 4),
             "masked_empty_dropped": int((~keep).sum()),
+            "applicant_already_cleared_gold_code_share": round(float(repeat_applicant.mean()), 4),
         },
         "params": asdict(params),
         "shipped_method": shipped,
@@ -185,10 +177,17 @@ def main() -> None:
             "all": score_methods(ranked, gold, codes, pcs),
             "novel_names": score_methods(ranked, gold, codes, pcs, novel),
             "seen_names": score_methods(ranked, gold, codes, pcs, seen_name),
+            "new_applicant_for_code": score_methods(ranked, gold, codes, pcs, ~repeat_applicant),
             "masked": score_methods(ranked_masked, gold[m_idx], codes, pcs),
             "definitions": score_methods(ranked_def, gold_def, codes, pcs),
         },
         "weak_match": weak_match_table(ranked[shipped], gold, cov),
+        "shown_codes_recall": {
+            "description": "Share of queries whose correct code is among the codes the demo shows: "
+                           "top 5 of the ranking plus the top 3 classification-name matches.",
+            "all": shown_recall(ranked, gold, shipped),
+            "definitions": shown_recall(ranked_def, gold_def, shipped),
+        },
         "per_panel": per_panel(ranked[shipped], gold, codes, pcs),
         "offline_seconds_all_methods": round(method_secs, 1),
     }
@@ -208,6 +207,7 @@ def main() -> None:
             print(f"  {name:20s} top1={r['top1']:.3f} top3={r['top3']:.3f} top5={r['top5']:.3f} "
                   f"mrr={r['mrr']:.3f} panel={r['panel_top1']:.3f} class={r['class_acc']:.3f}")
     print(json.dumps(result["weak_match"]))
+    print(json.dumps(result["shown_codes_recall"]))
     print(json.dumps(result["leakage"]), f"\ntotal {time.time() - t0:.0f}s")
 
 

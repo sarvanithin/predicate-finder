@@ -7,7 +7,7 @@ from predicate_finder import data
 
 def test_load_clearances_parses_sorts_and_skips_incomplete(raw_dir):
     rows = data.load_clearances(use_cache=False)
-    assert [r.k_number for r in rows][:2] == ["DEN170073", "K190001"]
+    assert [r.k_number for r in rows][:2] == ["DEN990001", "K190001"]
     assert all(r.decision_date for r in rows) and len(rows) == 7
     assert rows[0].decision_date == "2018-02-13"
     cached = data.load_clearances()  # second call reads the cache
@@ -39,7 +39,7 @@ def test_build_index_shape_and_cutoff(raw_dir, tmp_path, monkeypatch):
     idx = bi.build("2024-01-01")
     assert idx["source"]["n_records"] == 6 and idx["source"]["cutoff"] == "2024-01-01"
     codes = {c["c"]: c for c in idx["codes"]}
-    assert codes["QAS"]["dn"] == ["DEN170073", "2018-02-13", "Delta AI"]
+    assert codes["QAS"]["dn"] == ["DEN990001", "2018-02-13", "Delta AI"]
     assert codes["NBW"]["n"] == 2 and codes["LWS"]["n"] == 0 and codes["LWS"]["sub"] == "2"
     rec = idx["records"]
     assert len(rec["k"]) == len(rec["d"]) == len(rec["code"]) == 6

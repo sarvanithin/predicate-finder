@@ -11,6 +11,15 @@ CACHE = ROOT / "data" / "cache"
 
 # openFDA field spec (https://open.fda.gov/fields/deviceclass.yaml) documents ids 1-4.
 SUBMISSION_TYPES = {"1": "510(k)", "2": "PMA", "3": "Contact FDA", "4": "510(k) exempt"}
+# Review panels (advisory committees), 21 CFR parts 862-892 plus medical genetics.
+PANEL_NAMES = {
+    "AN": "Anesthesiology", "CV": "Cardiovascular", "CH": "Clinical Chemistry", "DE": "Dental",
+    "EN": "Ear, Nose and Throat", "GU": "Gastroenterology and Urology", "HO": "General Hospital",
+    "HE": "Hematology", "IM": "Immunology", "MI": "Microbiology", "NE": "Neurology",
+    "OB": "Obstetrics and Gynecology", "OP": "Ophthalmic", "OR": "Orthopedic", "PA": "Pathology",
+    "PM": "Physical Medicine", "RA": "Radiology", "SU": "General and Plastic Surgery",
+    "TX": "Clinical Toxicology", "MG": "Medical Genetics",
+}
 CLASS_LABELS = {"1": "Class I", "2": "Class II", "3": "Class III", "U": "Unclassified",
                 "N": "Not classified", "F": "HDE"}
 

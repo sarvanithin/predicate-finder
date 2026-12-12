@@ -1,8 +1,8 @@
 import numpy as np
 
 from predicate_finder.data import Clearance, ProductCode
-from predicate_finder.model import (ClassMatcher, build_groups, keyword_scores, knn_code_scores,
-                                    rank, row_max_normalize)
+from predicate_finder.model import (ClassMatcher, build_groups, class_weights, keyword_scores,
+                                    knn_code_scores, neighbour_overlap, rank, row_max_normalize)
 
 
 def clr(k, name, code, date="2020-01-01"):
@@ -61,3 +61,26 @@ def test_class_matcher_and_keyword_baseline_find_named_code():
     assert s[0].argmax() == 0 and s[1].argmax() == 2
     kw = keyword_scores(["guide catheter"], sorted(pcs), pcs, 3, IDS)
     assert kw[0].argmax() == 1 and kw[0, 1] == 1.0
+
+
+def test_neighbour_overlap_takes_larger_share():
+    keys = ["angiographic catheter", "blood glucose meter"]
+    ov = neighbour_overlap(["catheter", "long description of an angiographic catheter for imaging",
+                            "zzz", "x"], keys, np.array([0, 0, 1, -1]))
+    np.testing.assert_allclose(ov, [1.0, 1.0, 0.0, 0.0])
+    ov2 = neighbour_overlap(["glucose strip reader"], keys, np.array([1]))
+    np.testing.assert_allclose(ov2, [1 / 3])
+
+
+def test_class_weights_switch_on_overlap():
+    w = class_weights(np.array([0.2, 0.5, 0.9]), strong=0.01, weak=2.0, threshold=0.5)
+    np.testing.assert_allclose(w.ravel(), [2.0, 0.01, 0.01])
+
+
+def test_names_only_matcher_ignores_definitions():
+    pcs = {"AAA": pc("AAA", "Meter, Blood Glucose", "arterial pressure words"),
+           "BBB": pc("BBB", "Cuff, Blood Pressure")}
+    full = ClassMatcher(sorted(pcs), pcs, 3, IDS)
+    names = ClassMatcher(sorted(pcs), pcs, 3, IDS, names_only=True)
+    assert full.scores(["arterial"])[0, 0] > 0
+    assert names.scores(["arterial"])[0].max() == 0

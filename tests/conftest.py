@@ -44,7 +44,7 @@ CLEARANCES = [
     ("K190002", "20190601", "SESE", "Diagnostic Catheter 5F", "Beta Inc", "DQO"),
     ("K200003", "20200210", "SESE", "GlucoCheck Blood Glucose Monitoring System", "Gamma LLC", "NBW"),
     ("K210004", "20210301", "SESE", "Blood Glucose Test Strips", "Gamma LLC", "NBW"),
-    ("DEN170073", "20180213", "DENG", "ContaCT", "Delta AI", "QAS"),
+    ("DEN990001", "20180213", "DENG", "TriageView", "Delta AI", "QAS"),
     ("K220005", "20220405", "SESE", "Stroke Triage Software", "Delta AI", "QAS"),
     ("K240006", "20240110", "SESE", "Blood Glucose Meter", "Epsilon", "NBW"),
     ("K230007", "", "SESE", "Missing date", "Zeta", "DQO"),
