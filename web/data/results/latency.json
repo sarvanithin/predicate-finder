@@ -1,0 +1,15 @@
+{
+  "url": "https://predicate-finder-rho.vercel.app",
+  "n": 200,
+  "measured_at": "2026-12-12T13:53:49Z",
+  "client_ms": {
+    "p50": 159.7,
+    "p95": 418.4
+  },
+  "server_ms": {
+    "p50": 1.0,
+    "p95": 4.0
+  },
+  "cold_start_ms": 179.6,
+  "note": "Sequential requests from one client; client_ms includes network round trip. cold_start_ms is the first request of the run and is only cold if the function was idle."
+}

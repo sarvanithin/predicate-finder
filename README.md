@@ -2,7 +2,7 @@
 
 Describe a medical device in plain words and get ranked FDA product codes, device class, 21 CFR regulation, review panel, likely pathway and the most similar cleared 510(k)s as candidate predicates, every field traced to a public openFDA record.
 
-**Live demo:** https://predicate-finder.vercel.app
+**Live demo:** https://predicate-finder-rho.vercel.app
 
 > Not regulatory advice. The tool retrieves and ranks public records by text similarity. Confirm product codes, classification and predicates with the FDA databases and a qualified regulatory professional.
 
@@ -22,7 +22,7 @@ Test set: 9,446 510(k)s decided on or after 2024-01-01, queried by device name; 
 | MiniLM embedding neighbour vote | 59.5% [58.5 to 60.6] | 70.6% | 73.9% | 0.657 | 78.3% | 94.4% |
 | Char n-gram TF-IDF neighbour vote | 59.7% [58.6 to 60.7] | 71.5% | 75.1% | 0.662 | 77.5% | 94.5% |
 | **Shipped: BM25 neighbour vote over 510(k) names** | 61.1% [60.1 to 62.1] | 73.5% | 76.5% | 0.677 | 79.1% | 95.9% |
-| BM25 vote + gated classification-name match | 61.1% [60.1 to 62.1] | 73.5% | 76.5% | 0.677 | 79.1% | 95.9% |
+| BM25 vote + gated classification-name match (tuned weight 0) | 61.1% [60.1 to 62.1] | 73.5% | 76.5% | 0.677 | 79.1% | 95.9% |
 | BM25 + char n-grams | 61.7% [60.8 to 62.7] | 73.8% | 77.1% | 0.683 | 80.0% | 95.3% |
 | BM25 + MiniLM | 62.8% [61.8 to 63.8] | 74.1% | 77.0% | 0.690 | 81.1% | 95.6% |
 | BM25 + char n-grams + MiniLM | 63.1% [62.1 to 64.1] | 74.4% | 77.7% | 0.693 | 81.5% | 95.7% |
@@ -41,6 +41,7 @@ Shown codes = the demo's top 5 ranked codes plus its top 3 classification-name m
 | Check | Result |
 |---|---|
 | TypeScript engine on the same test set | top-1 61.1%, same top code as Python 99.9% |
+| Deployed API latency, 200 sequential requests | p50 159.7 ms, p95 418.4 ms (in-function p50 1.0 ms) |
 
 Leakage check: 12.4% of test device names already appear verbatim in the index and 0.1% equal a classification name; 3.3% of test records use a code with no pre-2024 clearance (unreachable by neighbour voting).
 <!-- results:end -->
@@ -108,6 +109,7 @@ openFDA's own disclaimer applies: do not rely on openFDA to make decisions regar
 - **Device-class accuracy is uninformative** on 510(k) data: always answering Class II already scores about 95%.
 - **Some test names repeat earlier names** (often the same company re-clearing a device). Results are reported separately for seen and never-seen names.
 - **Pathway is a lookup, not a determination.** Exemption limits, special controls and whether a device is actually substantially equivalent are not modelled.
+- **Cold starts.** A fresh serverless instance rebuilds the BM25 index from the shipped records before answering (about 1.2 s in process on a laptop, `results/parity.json`), so the first request after idle is noticeably slower than the warm latency in the table.
 - **The classification file is a 2026 snapshot**, so codes created after 2024 are visible to the classification matcher during the test.
 
 ## Project structure
@@ -129,5 +131,5 @@ web/scripts/parity.ts      run the TypeScript engine on the Python test set -> r
 API example:
 
 ```bash
-curl -s 'https://predicate-finder.vercel.app/api/search?q=wearable%20ecg%20patch&k=3'
+curl -s 'https://predicate-finder-rho.vercel.app/api/search?q=wearable%20ecg%20patch&k=3'
 ```
