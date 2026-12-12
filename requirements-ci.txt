@@ -1,0 +1,5 @@
+# Core pipeline and tests; the dense retriever (sentence-transformers) is only needed for scripts/eval.py.
+numpy>=2.0
+scipy>=1.13
+scikit-learn>=1.5
+pytest>=8.0
