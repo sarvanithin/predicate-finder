@@ -21,7 +21,9 @@ export interface IndexParams {
   b: number;
   knn_k: number;
   alpha: number;
-  class_weight: number;
+  class_strong: number; // classification-match weight when the nearest 510(k) name overlaps well
+  class_weak: number; // ... and when it does not
+  class_threshold: number;
   class_k: number;
   prior_eps: number;
 }
@@ -70,13 +72,25 @@ export interface CodeResult {
   regulation_number: string | null;
   regulation_url: string | null;
   review_panel: string | null;
-  medical_specialty: string | null;
+  review_panel_name: string | null;
   pathway: Pathway;
   flags: { implant: boolean; life_sustaining: boolean; third_party_review: boolean };
   cleared_in_index: number;
   evidence: { neighbour_vote: number; classification_match: number };
   classification_url: string;
   predicates: Predicate[];
+}
+
+export interface ClassMatch {
+  product_code: string;
+  device_name: string;
+  device_class_label: string | null;
+  regulation_number: string | null;
+  review_panel: string | null;
+  review_panel_name: string | null;
+  pathway: string;
+  score: number; // BM25 score relative to the best classification-name match, 0..1
+  classification_url: string;
 }
 
 export interface SearchResponse {
@@ -86,5 +100,6 @@ export interface SearchResponse {
   took_ms: number;
   index: RawIndex["source"];
   results: CodeResult[];
+  classification_matches: ClassMatch[];
   disclaimer: string;
 }

@@ -36,9 +36,10 @@ describe("handleSearch", () => {
     if (!("results" in r.body)) throw new Error("expected results");
     expect(r.body.results.length).toBeLessThanOrEqual(2);
     expect(r.body.results[0].product_code).toBe("QAS");
-    expect(r.body.results[0].pathway.de_novo?.number).toBe("DEN170073");
+    expect(r.body.results[0].pathway.de_novo?.number).toBe("DEN990001");
     expect(r.body.disclaimer).toMatch(/^Not regulatory advice/);
     expect(r.body.index.export_date).toBe("2026-12-07");
     expect(r.body.tokens).toEqual(["stroke", "triage", "software"]);
+    expect(r.body.classification_matches[0].product_code).toBe("QAS");
   });
 });

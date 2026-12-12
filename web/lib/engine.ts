@@ -2,7 +2,7 @@
 // src/predicate_finder (BM25 neighbour vote + BM25 classification match).
 import { BM25, type Hit } from "./bm25";
 import { normalize, tokenize } from "./text";
-import type { CodeResult, CodeRow, Pathway, Predicate, RawIndex } from "./types";
+import type { ClassMatch, CodeResult, CodeRow, Pathway, Predicate, RawIndex } from "./types";
 
 const PMN = "https://www.accessdata.fda.gov/scripts/cdrh/cfdocs/cfpmn/pmn.cfm?ID=";
 const DENOVO = "https://www.accessdata.fda.gov/scripts/cdrh/cfdocs/cfpmn/denovo.cfm?ID=";
@@ -26,6 +26,7 @@ export interface RankedCode {
 export interface RankOutput {
   ranked: RankedCode[];
   neighbours: Hit[];
+  classHits: Hit[]; // classification-name BM25 hits (doc = position in classCodes)
   tokens: string[];
   coverage: number; // word overlap with the closest cleared device name (max of both shares)
 }
@@ -91,7 +92,7 @@ export class Engine {
     codes.forEach((row, i) => {
       if (row.name === undefined) return;
       this.classCodes.push(i);
-      classDocs.push(`${row.name} ${row.name} ${row.def ?? ""}`);
+      classDocs.push(row.name);
     });
     this.classBm25 = new BM25(classDocs, params.k1, params.b);
     let maxN = 1;
@@ -120,10 +121,17 @@ export class Engine {
         }
       }
     }
-    const cls = new Map<number, number>();
-    if (p.class_weight > 0) {
-      for (const h of this.classBm25.search(query, p.class_k)) cls.set(this.classCodes[h.doc], h.score);
+    const qset = new Set(tokens);
+    let coverage = 0;
+    if (neighbours.length && qset.size) {
+      const near = new Set(tokenize(this.groupKeys[neighbours[0].doc]));
+      const shared = [...qset].filter((t) => near.has(t)).length;
+      coverage = Math.max(shared / qset.size, near.size ? shared / near.size : 0);
     }
+    const classHits = this.classBm25.search(query, p.class_k);
+    const weight = coverage >= p.class_threshold ? p.class_strong : p.class_weak;
+    const cls = new Map<number, number>();
+    if (weight > 0) for (const h of classHits) cls.set(this.classCodes[h.doc], h.score);
     const knnMax = Math.max(0, ...knn.values());
     const clsMax = Math.max(0, ...cls.values());
     const cand = new Set<number>([...knn.keys(), ...cls.keys()]);
@@ -131,7 +139,7 @@ export class Engine {
     for (const c of cand) {
       const kn = knnMax > 0 ? (knn.get(c) ?? 0) / knnMax : 0;
       const cl = clsMax > 0 ? (cls.get(c) ?? 0) / clsMax : 0;
-      ranked.push({ code: c, fused: kn + p.class_weight * cl + p.prior_eps * this.prior[c], knn: kn, cls: cl });
+      ranked.push({ code: c, fused: kn + weight * cl + p.prior_eps * this.prior[c], knn: kn, cls: cl });
     }
     if (fill && ranked.length < n) {
       const order = Array.from(this.prior.keys()).sort((a, b) => this.prior[b] - this.prior[a] || a - b);
@@ -141,14 +149,7 @@ export class Engine {
       }
     }
     ranked.sort((a, b) => b.fused - a.fused || a.code - b.code);
-    const qset = new Set(tokens);
-    let coverage = 0;
-    if (neighbours.length && qset.size) {
-      const near = new Set(tokenize(this.groupKeys[neighbours[0].doc]));
-      const shared = [...qset].filter((t) => near.has(t)).length;
-      coverage = Math.max(shared / qset.size, near.size ? shared / near.size : 0);
-    }
-    return { ranked: ranked.slice(0, n), neighbours, tokens, coverage };
+    return { ranked: ranked.slice(0, n), neighbours, classHits, tokens, coverage };
   }
 
   predicates(code: number, neighbours: Hit[], limit: number): Predicate[] {
@@ -182,8 +183,31 @@ export class Engine {
     return out;
   }
 
-  search(query: string, n = 5, predicateLimit = 3): { results: CodeResult[]; tokens: string[]; weak: boolean } {
-    const { ranked, neighbours, tokens, coverage } = this.rank(query, n);
+  classMatches(hits: Hit[], limit: number): ClassMatch[] {
+    const top = hits[0]?.score ?? 1;
+    return hits.slice(0, limit).map((h) => {
+      const row = this.index.codes[this.classCodes[h.doc]];
+      return {
+        product_code: row.c,
+        device_name: row.name ?? "",
+        device_class_label: row.cls ? (CLASS_LABELS[row.cls] ?? row.cls) : null,
+        regulation_number: row.reg || null,
+        review_panel: row.panel || null,
+        review_panel_name: row.spec || null,
+        pathway: pathwayFor(row).label,
+        score: Math.round((h.score / top) * 1000) / 1000,
+        classification_url: PCD + encodeURIComponent(row.c),
+      };
+    });
+  }
+
+  search(
+    query: string,
+    n = 5,
+    predicateLimit = 3,
+    classLimit = 3,
+  ): { results: CodeResult[]; classMatches: ClassMatch[]; tokens: string[]; weak: boolean } {
+    const { ranked, neighbours, classHits, tokens, coverage } = this.rank(query, n);
     const best = ranked[0]?.fused ?? 0;
     const results = ranked.map((r, i): CodeResult => {
       const row = this.index.codes[r.code];
@@ -199,7 +223,7 @@ export class Engine {
         regulation_number: reg,
         regulation_url: reg && /^\d+\.\d+$/.test(reg) ? `https://www.ecfr.gov/current/title-21/section-${reg}` : null,
         review_panel: row.panel || null,
-        medical_specialty: row.spec || null,
+        review_panel_name: row.spec || null,
         pathway: pathwayFor(row),
         flags: { implant: row.imp === 1, life_sustaining: row.ls === 1, third_party_review: row.tp === 1 },
         cleared_in_index: row.n,
@@ -208,6 +232,11 @@ export class Engine {
         predicates: this.predicates(r.code, neighbours, predicateLimit),
       };
     });
-    return { results, tokens, weak: ranked.length === 0 || coverage < 0.5 };
+    return {
+      results,
+      classMatches: this.classMatches(classHits, classLimit),
+      tokens,
+      weak: ranked.length === 0 || coverage < 0.5,
+    };
   }
 }

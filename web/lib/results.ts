@@ -13,12 +13,17 @@ export interface MethodRow {
 export interface EvalResults {
   generated_at: string;
   protocol: { index: string; queries: string; tuning: string; n_index_records: number; n_index_names: number; n_test: number; n_product_codes: number };
-  leakage: { exact_name_in_index_share: number; equals_classification_name_share: number; novel_name_share: number; gold_code_absent_from_index_share: number; masked_empty_dropped: number };
-  params: { knn: Record<string, { k: number; alpha: number }>; fusion: Record<string, { class: number; char: number; dense: number }> };
+  leakage: { exact_name_in_index_share: number; equals_classification_name_share: number; novel_name_share: number; gold_code_absent_from_index_share: number; masked_empty_dropped: number; applicant_already_cleared_gold_code_share?: number };
+  params: {
+    knn: Record<string, { k: number; alpha: number }>;
+    cls: { strong: number; weak: number; threshold: number };
+    fusion: Record<string, { char: number; dense: number }>;
+  };
   shipped_method: string;
   deployable_methods: string[];
-  results: Record<"all" | "novel_names" | "seen_names" | "masked" | "definitions", Record<string, MethodRow>>;
+  results: Record<"all" | "novel_names" | "seen_names" | "new_applicant_for_code" | "masked" | "definitions", Record<string, MethodRow>>;
   weak_match: { bucket: string; share: number; top1: number; top5: number; top1_ci95: [number, number] }[];
+  shown_codes_recall: { description: string; all: { recall: number }; definitions: { recall: number } };
   per_panel: { panel: string; n: number; specialty: string; top1: number; top5: number }[];
 }
 
@@ -53,10 +58,11 @@ export const METHOD_LABELS: Record<string, string> = {
   majority: "Most frequent code",
   keyword_class: "Keyword match on classification names",
   bm25_class: "BM25 on classification names and definitions",
-  bm25_knn: "BM25 neighbour vote over cleared 510(k)s",
+  bm25_class_names: "BM25 on classification names",
+  bm25_knn: "Shipped: BM25 neighbour vote over cleared 510(k)s",
   char_knn: "Character n-gram TF-IDF neighbour vote",
   dense_knn: "MiniLM embedding neighbour vote",
-  hybrid_bm25: "Shipped: BM25 vote + classification match",
+  hybrid_bm25: "BM25 vote + gated classification match",
   hybrid_bm25_char: "BM25 + character n-grams",
   hybrid_bm25_dense: "BM25 + MiniLM embeddings",
   hybrid_all: "BM25 + n-grams + MiniLM",

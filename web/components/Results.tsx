@@ -1,11 +1,22 @@
+import { statSync } from "node:fs";
+import { join } from "node:path";
 import { METHOD_LABELS, pct, type EvalResults, type Latency, type MethodRow, type Parity } from "@/lib/results";
+
+function indexMegabytes(): string {
+  try {
+    return (statSync(join(process.cwd(), "data", "index.json.gz")).size / 1e6).toFixed(1);
+  } catch {
+    return "?";
+  }
+}
 
 const VARIANTS: { key: keyof EvalResults["results"]; label: string; note: string }[] = [
   { key: "all", label: "All held-out 510(k)s", note: "Query is the device name as submitted." },
   { key: "novel_names", label: "Names never seen before", note: "Exact name absent from the index and from classification names." },
   { key: "seen_names", label: "Names already in the index", note: "The same name was cleared before the cutoff, often by the same company." },
+  { key: "new_applicant_for_code", label: "Applicant new to the code", note: "The applicant had no clearance under the correct code before 2024." },
   { key: "masked", label: "Code words removed", note: "Every word shared with the correct code's classification name is deleted from the query." },
-  { key: "definitions", label: "Definition text as query", note: "The classification definition of a code, run against 510(k) names only." },
+  { key: "definitions", label: "Definition text as query", note: "Each code's classification definition used as a description-style query. Not used for tuning." },
 ];
 
 function MethodChart({ rows, shipped }: { rows: [string, MethodRow][]; shipped: string }) {
@@ -64,10 +75,12 @@ export default function Results({ evaluation, parity, latency }: { evaluation: E
       <MethodChart rows={rows} shipped={shipped} />
       <p className="fig-note">
         The shipped method ranks the correct code first {pct(s.top1)} of the time (MRR {s.mrr.toFixed(3)}). The best offline
-        combination, {METHOD_LABELS[best[0]]?.toLowerCase()}, reaches {pct(best[1].top1)}: {((best[1].top1 - s.top1) * 100).toFixed(1)} points
-        more, for a 384-dimension embedding model and vectors that would not fit a lightweight serverless function. Review panel
-        of the top code is right {pct(s.panel_top1)} of the time. Device class is right {pct(s.class_acc)}, but always answering
-        Class II already scores {pct(all.majority.class_acc)}, so class accuracy says little on 510(k) data.
+        combination, {METHOD_LABELS[best[0]] ?? best[0]}, reaches {pct(best[1].top1)}, {((best[1].top1 - s.top1) * 100).toFixed(1)} points
+        more, but it needs an embedding model and {((ev.protocol.n_index_names * 384 * 4) / 1e6).toFixed(0)} MB of float32 vectors at query time;
+        the shipped index is a {indexMegabytes()} MB gzipped file. Adding classification-name matching to the vote did not help on
+        device names (tuned weight {ev.params.cls?.strong ?? 0} for good neighbour matches, {ev.params.cls?.weak ?? 0} otherwise).
+        The review panel of the top code is right {pct(s.panel_top1)} of the time. Device class is right {pct(s.class_acc)}, but
+        always answering Class II already scores {pct(all.majority.class_acc)}, so class accuracy says little on 510(k) data.
       </p>
 
       <h3 className="fig-title">Harder query sets</h3>
@@ -79,7 +92,7 @@ export default function Results({ evaluation, parity, latency }: { evaluation: E
               <th scope="col" className="num">Queries</th>
               <th scope="col" className="num">Shipped top-1</th>
               <th scope="col" className="num">Shipped top-5</th>
-              <th scope="col" className="num">Best offline top-1</th>
+              <th scope="col" className="num">Best of all methods, top-1</th>
               <th scope="col" className="num">Keyword baseline top-1</th>
             </tr>
           </thead>
@@ -98,7 +111,7 @@ export default function Results({ evaluation, parity, latency }: { evaluation: E
                   <td className="num">{main.n.toLocaleString()}</td>
                   <td className="num">{pct(main.top1)}</td>
                   <td className="num">{pct(main.top5)}</td>
-                  <td className="num">{pct(bestOff[1].top1)}</td>
+                  <td className="num" title={METHOD_LABELS[bestOff[0]] ?? bestOff[0]}>{pct(bestOff[1].top1)}</td>
                   <td className="num">{res.keyword_class ? pct(res.keyword_class.top1) : "excluded"}</td>
                 </tr>
               );
@@ -106,6 +119,15 @@ export default function Results({ evaluation, parity, latency }: { evaluation: E
           </tbody>
         </table>
       </div>
+
+      {ev.shown_codes_recall && (
+        <p className="fig-note">
+          Device names and descriptions behave differently. On definition text the neighbour vote finds the right code first only{" "}
+          {pct(ev.results.definitions[shipped]?.top1)} of the time, while matching classification names does far better. The demo
+          therefore shows both lists: the correct code is among the codes shown for {pct(ev.shown_codes_recall.all.recall)} of
+          device-name queries and {pct(ev.shown_codes_recall.definitions.recall)} of definition queries.
+        </p>
+      )}
 
       <h3 className="fig-title">Shipped method by review panel</h3>
       <div className="table-wrap">

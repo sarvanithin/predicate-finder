@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
-import type { CodeResult, SearchResponse } from "@/lib/types";
+import type { ClassMatch, CodeResult, SearchResponse } from "@/lib/types";
 
 const EXAMPLES = [
   "Wearable ECG patch for ambulatory arrhythmia monitoring",
@@ -127,8 +127,36 @@ function ResultList({ data }: { data: SearchResponse }) {
           <ResultCard key={r.product_code} r={r} />
         ))}
       </ol>
+      <ClassMatches matches={data.classification_matches} ranked={data.results.map((r) => r.product_code)} />
       <p className="disclaimer">{data.disclaimer}</p>
     </>
+  );
+}
+
+function ClassMatches({ matches, ranked }: { matches: ClassMatch[]; ranked: string[] }) {
+  if (matches.length === 0) return null;
+  return (
+    <section className="class-matches" aria-labelledby="cm-title">
+      <h3 id="cm-title">Classification names that share your words</h3>
+      <p className="basis">
+        A second, independent lookup against the official product code names. It helps most when your text reads like a
+        description rather than a device name.
+      </p>
+      <ul>
+        {matches.map((m) => (
+          <li key={m.product_code}>
+            <a href={m.classification_url} target="_blank" rel="noreferrer" className="mono code-sm">{m.product_code}</a>
+            <span className="cm-name">
+              {m.device_name}
+              {ranked.includes(m.product_code) && <span className="basis">Also in the ranking above</span>}
+            </span>
+            <span className="cm-meta">
+              {[m.device_class_label, m.regulation_number && `21 CFR ${m.regulation_number}`, m.pathway].filter(Boolean).join(", ")}
+            </span>
+          </li>
+        ))}
+      </ul>
+    </section>
   );
 }
 
@@ -146,7 +174,15 @@ function ResultCard({ r }: { r: CodeResult }) {
       </div>
       <div className="card-body">
         <h3>{r.device_name ?? "No classification record for this code"}</h3>
-        {r.definition && <p className="definition">{r.definition}</p>}
+        {r.definition &&
+          (r.definition.length > 240 ? (
+            <details className="definition">
+              <summary>{r.definition.slice(0, 220).replace(/\s+\S*$/, "")}… <span className="more">Full definition</span></summary>
+              <p>{r.definition}</p>
+            </details>
+          ) : (
+            <p className="definition">{r.definition}</p>
+          ))}
         <dl className="facts">
           <div>
             <dt>Device class</dt>
@@ -168,7 +204,7 @@ function ResultCard({ r }: { r: CodeResult }) {
           </div>
           <div>
             <dt>Review panel</dt>
-            <dd>{r.medical_specialty ? `${r.medical_specialty} (${r.review_panel})` : (r.review_panel ?? "Not stated")}</dd>
+            <dd>{r.review_panel_name ? `${r.review_panel_name} (${r.review_panel})` : (r.review_panel ?? "Not stated")}</dd>
           </div>
           <div>
             <dt>Pathway</dt>

@@ -7,6 +7,7 @@ const REPO = "https://github.com/sarvanithin/predicate-finder";
 export default function Page() {
   const { evaluation, parity, latency } = loadResults();
   const s = evaluation?.results.all[evaluation.shipped_method];
+  const fresh = evaluation?.results.new_applicant_for_code?.[evaluation.shipped_method];
   return (
     <>
       <header className="site-head">
@@ -29,7 +30,8 @@ export default function Page() {
             {s && evaluation && (
               <>
                 {" "}On {evaluation.protocol.n_test.toLocaleString()} 510(k)s cleared after the index cutoff, it ranks the
-                correct code first {pct(s.top1, 0)} of the time and in the top five {pct(s.top5, 0)}.
+                correct code first {pct(s.top1, 0)} of the time and in the top five {pct(s.top5, 0)}
+                {fresh && <>, or {pct(fresh.top1, 0)} and {pct(fresh.top5, 0)} when the applicant had never cleared that code before</>}.
               </>
             )}
           </p>

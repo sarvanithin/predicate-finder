@@ -48,6 +48,19 @@ describe("Engine", () => {
   });
 });
 
+describe("classification-name matches", () => {
+  it("lists codes whose classification names match the query words", () => {
+    const { classMatches } = engine.search("implantable defibrillator", 5);
+    expect(classMatches[0]).toMatchObject({ product_code: "LWS", pathway: "PMA", device_class_label: "Class III", score: 1 });
+  });
+  it("only fuses classification scores into the ranking when the neighbour overlap is weak", () => {
+    // strong overlap with a cleared name: class weight 0, so LWS (no clearances) cannot appear
+    expect(engine.rank("angiographic catheter", 5).ranked.map((r) => FIXTURE.codes[r.code].c)).not.toContain("LWS");
+    // no cleared name shares these words: class weight 0.5 brings in the classification match
+    expect(engine.rank("implantable defibrillator", 5).ranked.map((r) => FIXTURE.codes[r.code].c)).toContain("LWS");
+  });
+});
+
 describe("pathway", () => {
   it("derives labels from the classification record", () => {
     expect(pathwayFor(FIXTURE.codes[0]).label).toBe("510(k)");
@@ -58,8 +71,8 @@ describe("pathway", () => {
   });
   it("links the De Novo grant that created a code", () => {
     const p = pathwayFor(FIXTURE.codes[3]);
-    expect(p.de_novo?.number).toBe("DEN170073");
-    expect(p.de_novo?.url).toBe(recordUrl("DEN170073"));
-    expect(recordUrl("DEN170073")).toContain("denovo.cfm?ID=DEN170073");
+    expect(p.de_novo?.number).toBe("DEN990001");
+    expect(p.de_novo?.url).toBe(recordUrl("DEN990001"));
+    expect(recordUrl("DEN990001")).toContain("denovo.cfm?ID=DEN990001");
   });
 });

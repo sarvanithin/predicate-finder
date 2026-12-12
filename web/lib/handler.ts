@@ -13,7 +13,7 @@ export function handleSearch(engine: Engine, q: unknown, k: unknown): HandlerRes
   const v = validateSearch(q, k);
   if (!v.ok) return { status: 400, body: { error: v.error } };
   const t0 = performance.now();
-  const { results, tokens, weak } = engine.search(v.value.q, v.value.k);
+  const { results, classMatches, tokens, weak } = engine.search(v.value.q, v.value.k);
   return {
     status: 200,
     body: {
@@ -23,6 +23,7 @@ export function handleSearch(engine: Engine, q: unknown, k: unknown): HandlerRes
       took_ms: Math.round((performance.now() - t0) * 10) / 10,
       index: engine.index.source,
       results,
+      classification_matches: classMatches,
       disclaimer: DISCLAIMER,
     },
   };
