@@ -10,10 +10,11 @@ LABELS = {
     "majority": "Most frequent code (baseline)",
     "keyword_class": "Keyword match on classification names (baseline)",
     "bm25_class": "BM25 on classification names + definitions",
-    "bm25_knn": "BM25 neighbour vote over 510(k) names",
+    "bm25_class_names": "BM25 on classification names only",
+    "bm25_knn": "**Shipped: BM25 neighbour vote over 510(k) names**",
     "char_knn": "Char n-gram TF-IDF neighbour vote",
     "dense_knn": "MiniLM embedding neighbour vote",
-    "hybrid_bm25": "**Shipped: BM25 vote + classification match**",
+    "hybrid_bm25": "BM25 vote + gated classification-name match",
     "hybrid_bm25_char": "BM25 + char n-grams",
     "hybrid_bm25_dense": "BM25 + MiniLM",
     "hybrid_all": "BM25 + char n-grams + MiniLM",
@@ -44,14 +45,27 @@ def render() -> str:
                      f"{pct(r['top3'])} | {pct(r['top5'])} | {r['mrr']:.3f} | {pct(r['panel_top1'])} | "
                      f"{pct(r['class_acc'])} |")
     s = ev["shipped_method"]
-    lines += ["", "| Query set (shipped method unless noted) | n | Top-1 | Top-5 |", "|---|---|---|---|"]
+    lines += ["", "| Query set | n | Shipped top-1 | Shipped top-5 | Class-name match top-1 | "
+              "Best offline top-1 | Shown codes contain answer |", "|---|---|---|---|---|---|---|"]
     names = {"all": "All test 510(k)s", "novel_names": "Device name never seen in index",
-             "seen_names": "Exact device name already in index", "masked": "Words of the correct code's name removed",
-             "definitions": "Classification definition as query (BM25 vote, no class matching)"}
+             "seen_names": "Exact device name already in index",
+             "new_applicant_for_code": "Applicant had no prior clearance under the correct code",
+             "masked": "Words of the correct code's name removed",
+             "definitions": "Classification definition as query (description-style)"}
+    shown = ev.get("shown_codes_recall", {})
     for key, label in names.items():
-        res = ev["results"][key]
-        r = res.get(s) or res["bm25_knn"]
-        lines.append(f"| {label} | {r['n']:,} | {pct(r['top1'])} | {pct(r['top5'])} |")
+        res = ev["results"].get(key)
+        if not res:
+            continue
+        r = res[s]
+        best_name, best = max(res.items(), key=lambda kv: kv[1]["top1"])
+        rec = shown.get(key, {}).get("recall")
+        lines.append(f"| {label} | {r['n']:,} | {pct(r['top1'])} | {pct(r['top5'])} | "
+                     f"{pct(res['bm25_class_names']['top1'])} | {pct(best['top1'])} ({best_name}) | "
+                     f"{pct(rec) if rec is not None else ''} |")
+    lines.append("\nShown codes = the demo's top 5 ranked codes plus its top 3 classification-name matches. "
+                 "Hybrid weights and k/alpha were tuned on 2023 decisions against a pre-2023 index; the "
+                 "tuned classification-match weight was 0, so the shipped ranking is the BM25 vote alone.")
     par = ROOT / "results" / "parity.json"
     lat = ROOT / "results" / "latency.json"
     if par.exists() or lat.exists():
