@@ -1,0 +1,20 @@
+{
+  "generated_at": "2026-12-12T07:05:07.803Z",
+  "method": "bm25_knn",
+  "cutoff": "2024-01-01",
+  "n": 9446,
+  "typescript": {
+    "top1": 0.6105,
+    "top5": 0.7653,
+    "mrr": 0.6772
+  },
+  "agreement_with_python": {
+    "top1_same": 0.9985,
+    "top5_jaccard": 0.9981
+  },
+  "in_process_ms": {
+    "index_build": 1168,
+    "p50": 1.1,
+    "p95": 5.7
+  }
+}
