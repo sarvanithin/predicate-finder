@@ -1,6 +1,6 @@
 """Measure latency of the deployed /api/search endpoint. Writes results/latency.json.
 
-  python scripts/latency.py https://predicate-finder.vercel.app --n 200
+  python scripts/latency.py https://predicate-finder-rho.vercel.app --n 200
 Queries are a fixed random sample of held-out test device names (data/cache/parity_queries.json).
 """
 from __future__ import annotations
@@ -10,7 +10,7 @@ import json
 import random
 import time
 import urllib.parse
-import urllib.request
+import subprocess
 from pathlib import Path
 
 import numpy as np
@@ -19,11 +19,15 @@ ROOT = Path(__file__).resolve().parents[1]
 
 
 def get(url: str) -> tuple[float, dict]:
-    t = time.perf_counter()
-    req = urllib.request.Request(url, headers={"User-Agent": "predicate-finder-latency/1.0"})
-    with urllib.request.urlopen(req, timeout=60) as resp:
-        body = json.load(resp)
-    return (time.perf_counter() - t) * 1000, body
+    """One GET via curl (urllib's resolver/proxy lookup stalls on some macOS setups).
+    Returns curl's total request time in ms and the parsed JSON body."""
+    out = subprocess.run(
+        ["curl", "-sS", "--max-time", "90", "-A", "predicate-finder-latency/1.0",
+         "-w", "\\n%{time_total}", url],
+        capture_output=True, text=True, check=True,
+    ).stdout
+    body, total = out.rsplit("\n", 1)
+    return float(total) * 1000, json.loads(body)
 
 
 def main() -> None:
@@ -41,6 +45,7 @@ def main() -> None:
         ms, body = get(base + urllib.parse.quote(q))
         client.append(ms)
         server.append(body["took_ms"])
+        print(f"{len(client)}/{args.n} {ms:.0f} ms", flush=True)
     p = lambda xs, q: round(float(np.percentile(xs, q)), 1)  # noqa: E731
     out = {
         "url": args.base_url, "n": args.n,
