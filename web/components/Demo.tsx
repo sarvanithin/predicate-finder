@@ -105,8 +105,8 @@ function ResultList({ data }: { data: SearchResponse }) {
   if (data.results.length === 0) {
     return (
       <p className="notice notice-warn">
-        None of these words appear in any cleared 510(k) device name. Describe the device with common terms,
-        such as what it is (catheter, software, implant) and where or how it is used.
+        No searchable word in your text appears in a cleared 510(k) device name. Describe the device with common
+        terms, such as what it is (catheter, software, implant) and where or how it is used.
       </p>
     );
   }

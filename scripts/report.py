@@ -14,7 +14,7 @@ LABELS = {
     "bm25_knn": "**Shipped: BM25 neighbour vote over 510(k) names**",
     "char_knn": "Char n-gram TF-IDF neighbour vote",
     "dense_knn": "MiniLM embedding neighbour vote",
-    "hybrid_bm25": "BM25 vote + gated classification-name match",
+    "hybrid_bm25": "BM25 vote + gated classification-name match (tuned weight 0)",
     "hybrid_bm25_char": "BM25 + char n-grams",
     "hybrid_bm25_dense": "BM25 + MiniLM",
     "hybrid_all": "BM25 + char n-grams + MiniLM",

@@ -62,7 +62,7 @@ export const METHOD_LABELS: Record<string, string> = {
   bm25_knn: "Shipped: BM25 neighbour vote over cleared 510(k)s",
   char_knn: "Character n-gram TF-IDF neighbour vote",
   dense_knn: "MiniLM embedding neighbour vote",
-  hybrid_bm25: "BM25 vote + gated classification match",
+  hybrid_bm25: "BM25 vote + classification match (tuned weight 0)",
   hybrid_bm25_char: "BM25 + character n-grams",
   hybrid_bm25_dense: "BM25 + MiniLM embeddings",
   hybrid_all: "BM25 + n-grams + MiniLM",
